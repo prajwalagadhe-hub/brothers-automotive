@@ -1,82 +1,129 @@
-from pathlib import Path
-from uuid import uuid4
-from database import connect_db
 
-BASE_DIR = Path(__file__).resolve().parent
-UPLOAD_DIR = BASE_DIR / "uploads" / "inspections"
-
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+import streamlit as st
+import base64
+from openai import OpenAI
 
 
-def save_inspection(
-    customer_id,
-    vehicle_id,
-    uploaded_file,
-    findings,
-    recommendations,
-    inspection_date
-):
-    if not customer_id or not vehicle_id or not uploaded_file:
-        return False, "Required inspection details are missing."
+def ai_inspection():
 
-    extension = Path(uploaded_file.name).suffix.lower()
+    st.markdown("""
+        <h1 style="text-align:center; color:#D4AF37;">
+            BROTHERS AUTOMOTIVE
+        </h1>
+        <h3 style="text-align:center;">
+            AI POWERED CAR INSPECTION
+        </h3>
+    """, unsafe_allow_html=True)
 
-    if extension not in ALLOWED_EXTENSIONS:
-        return False, "Only JPG, JPEG, PNG and WEBP images are allowed."
+    st.write(
+        "Upload your car photo. Our AI will analyze its visible "
+        "condition and recommend suitable automotive services."
+    )
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    uploaded_file = st.file_uploader(
+        "Upload Your Car Photo",
+        type=["jpg", "jpeg", "png", "webp"]
+    )
 
-    filename = f"{uuid4().hex}{extension}"
-    image_path = UPLOAD_DIR / filename
+    inspection_type = st.selectbox(
+        "Select Inspection Type",
+        ["Exterior", "Interior", "Both"]
+    )
 
-    try:
-        image_path.write_bytes(uploaded_file.getvalue())
+    if uploaded_file is not None:
 
-        conn = connect_db()
-        cursor = conn.cursor()
+        st.image(
+            uploaded_file,
+            caption="Uploaded Car Image",
+            use_container_width=True
+        )
 
-        cursor.execute("""
-            INSERT INTO inspections (
-                customer_id,
-                vehicle_id,
-                image_path,
-                findings,
-                recommendations,
-                inspection_date
-            )
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (
-            customer_id,
-            vehicle_id,
-            str(image_path.relative_to(BASE_DIR)),
-            findings,
-            recommendations,
-            inspection_date
-        ))
+        if st.button("🔍 SCAN MY CAR", type="primary"):
 
-        conn.commit()
-        conn.close()
+            try:
+                client = OpenAI(
+                    api_key=st.secrets["OPENAI_API_KEY"]
+                )
 
-        return True, "Inspection saved successfully!"
+                image_data = base64.b64encode(
+                    uploaded_file.getvalue()
+                ).decode("utf-8")
 
-    except Exception as error:
-        if image_path.exists():
-            image_path.unlink()
+                prompt = f"""
+                You are an expert automotive visual inspection
+                assistant for Brothers Automotive.
 
-        return False, str(error)
+                Inspect this uploaded car photograph.
 
+                Inspection type: {inspection_type}
 
-def get_inspections(customer_id):
-    conn = connect_db()
-    cursor = conn.cursor()
+                Analyze visible conditions such as:
+                - Scratches
+                - Dents
+                - Paint damage
+                - Faded paint
+                - Dust and dirt
+                - Interior stains
+                - Seat and dashboard condition
 
-    cursor.execute("""
-        SELECT * FROM inspections
-        WHERE customer_id = ?
-        ORDER BY id DESC
-    """, (customer_id,))
+                Recommend suitable services from:
+                - Car Washing
+                - Exterior Detailing
+                - Interior Detailing
+                - Paint Correction
+                - Rubbing and Polishing
+                - Ceramic Coating
+                - Interior Deep Cleaning
 
-    records = cursor.fetchall()
-    conn.close()
+                Give the report in these sections:
 
-    return records
+                1. Vehicle Observations
+                2. Visible Problems
+                3. Overall Visible Condition
+                4. Recommended Services
+                5. Reasons for Recommendations
+
+                Only identify problems visible in the image.
+                Do not invent damage or claim to detect hidden
+                mechanical faults.
+                If an area is not visible, mention that.
+                """
+
+                with st.spinner("AI is scanning your car..."):
+
+                    response = client.responses.create(
+                        model="gpt-4.1-mini",
+                        input=[
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "input_text",
+                                        "text": prompt
+                                    },
+                                    {
+                                        "type": "input_image",
+                                        "image_url": (
+                                            f"data:{uploaded_file.type};"
+                                            f"base64,{image_data}"
+                                        )
+                                    }
+                                ]
+                            }
+                        ]
+                    )
+
+                st.success("Car Inspection Completed!")
+
+                st.markdown("## 📋 AI Inspection Report")
+
+                st.markdown(response.output_text)
+
+                st.info(
+                    "This AI report is based only on visible image "
+                    "conditions. A physical inspection may be needed."
+                )
+
+            except Exception as e:
+                st.error(f"Inspection Error: {e}")
+
