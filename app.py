@@ -10,6 +10,7 @@ import streamlit as st
 import sqlite3
 import os
 from datetime import datetime
+from ai_inspection import ai_inspection
 
 # ==========================================
 # BROTHERS AUTOMOTIVE - MAIN CONFIGURATION
